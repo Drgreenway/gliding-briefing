@@ -386,6 +386,14 @@ const SoarCore = (function () {
     return best;
   }
 
+  /* the PIB's own header: when NATS issued it and how long it is valid for (ISO times) */
+  function pibHeader(text) {
+    const head = String(text).slice(0, 20000);
+    const iso = (t) => { const v = Date.parse(t || ''); return Number.isFinite(v) ? v : null; };
+    const tag = (n) => { const m = new RegExp('<' + n + '>\\s*([^<]+?)\\s*</' + n + '>', 'i').exec(head); return m ? m[1] : ''; };
+    return { issued: iso(tag('Issued')), from: iso(tag('ValidFrom')), to: iso(tag('ValidTo')) };
+  }
+
   function parseNotamXml(text) {
     const out = [], re = /<Notam(?:\s[^>]*)?>([\s\S]*?)<\/Notam>/gi;
     let m;
@@ -615,7 +623,7 @@ const SoarCore = (function () {
   }
 
   return { LEVELS, STOPS, WMAX, rampColor, buildProfile, thermal, windAt, wavePotential, buildHours, makeDemo,
-    parseNotamXml, parseCoord, parsePolys, displayText, placeOf, parseSchedule, activeIn, polyDistKm, nearbyNotams,
+    pibHeader, parseNotamXml, parseCoord, parsePolys, displayText, placeOf, parseSchedule, activeIn, polyDistKm, nearbyNotams,
     noticeKind, noticeLabel, limitFt, haversineKm, coordString, makeDemoPib };
 })();
 if (typeof module !== 'undefined') module.exports = SoarCore;
@@ -1236,13 +1244,26 @@ if (typeof module !== 'undefined') module.exports = SoarCore;
     drawMap(mapped); renderNotamList(near, mapped);
   }
 
+  const dayHhmm = (ms) => { const d = new Date(ms), t = new Date(); return (d.toDateString() === t.toDateString() ? '' : d.getDate() + '/' + (d.getMonth() + 1) + ' ') + hhmm(ms); };
+  /* what the status line says about the file's own age, and whether to warn */
+  function pibAgeNote(h) {
+    if (!h || !h.issued) return { txt: ' The file has no issue time, so its age is unknown.', warn: true };
+    const age = Date.now() - h.issued;
+    let txt = ' NATS issued it at ' + dayHhmm(h.issued) + ' (' + ageTxt(age) + '); NOTAMs published since then are not in it.', warn = false;
+    if (h.to && Date.now() > h.to) { txt = ' NATS issued it at ' + dayHhmm(h.issued) + ' and it expired at ' + dayHhmm(h.to) + '. It is out of date.'; warn = true; }
+    else if (age > 30 * 36e5) { txt += ' That is older than usual, so NATS may have missed an update.'; warn = true; }
+    return { txt: txt, warn: warn };
+  }
+
   function setPib(text, label, demo) {
     const list = C.parseNotamXml(text);
     if (!list.length) { setNotamStatus('No NOTAMs found in that file. Is it the full UK PIB.xml?', true); return; }
+    const hd = demo ? null : C.pibHeader(text);
     const at = pad2(new Date().getHours()) + ':' + pad2(new Date().getMinutes());
-    state.pib = { list: list, label: label, at: at, ms: Date.now(), cached: false, demo: !!demo };
-    if (!demo) cachePut('soar-pib', { at: state.pib.ms, label: label, site: { lat: state.site.lat, lon: state.site.lon }, list: prunePib(list) });
-    setNotamStatus(demo ? 'Demo notices, invented for testing. Do not use them for flying.' : label + ': ' + list.length + ' notices read at ' + at + '.', !!demo);
+    state.pib = { list: list, label: label, at: at, ms: Date.now(), cached: false, demo: !!demo, head: hd };
+    if (!demo) cachePut('soar-pib', { at: state.pib.ms, label: label, head: hd, site: { lat: state.site.lat, lon: state.site.lon }, list: prunePib(list) });
+    const note = demo ? null : pibAgeNote(hd);
+    setNotamStatus(demo ? 'Demo notices, invented for testing. Do not use them for flying.' : label + ': ' + list.length + ' notices read at ' + at + '.' + note.txt, demo ? true : note.warn);
     renderBrief();
   }
 
@@ -1266,8 +1287,8 @@ if (typeof module !== 'undefined') module.exports = SoarCore;
     catch (e) {
       const c = cacheGet('soar-pib');
       if (c && c.list && c.list.length && c.site && C.haversineKm(state.site.lat, state.site.lon, c.site.lat, c.site.lon) < 150) {
-        state.pib = { list: c.list, label: 'Saved copy', at: hhmm(c.at), ms: c.at, cached: true, demo: false };
-        setNotamStatus('No connection to NATS. Showing the NOTAMs saved at ' + hhmm(c.at) + ' (' + ageTxt(Date.now() - c.at) + '). They may be out of date, so check an official briefing.', true);
+        state.pib = { list: c.list, label: 'Saved copy', at: hhmm(c.at), ms: c.at, cached: true, demo: false, head: c.head || null };
+        setNotamStatus('No connection to NATS. Showing the NOTAMs saved at ' + hhmm(c.at) + ' (' + ageTxt(Date.now() - c.at) + '). They may be out of date, so check an official briefing.' + (c.head && c.head.issued ? ' The file was issued by NATS at ' + dayHhmm(c.head.issued) + '.' : ''), true);
         renderBrief();
       } else setNotamStatus('Could not fetch NOTAMs (' + (e && e.name === 'AbortError' ? 'timed out' : 'blocked by the browser, or no connection') + ').', true, !isNative());
     }
