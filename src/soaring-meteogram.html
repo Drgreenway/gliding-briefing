@@ -9,7 +9,7 @@
 :root{
   --bg:#f2f5f7; --surface:#ffffff; --ink:#15212b; --muted:#586976; --line:#d3dce2;
   --accent:#17689f; --accent-ink:#ffffff; --plot:#e6eef4; --ground:#8c8275; --halo:#ffffff;
-  --warn-bg:#fff3dd; --warn-ink:#6a3f00; --cloud:#7d8b97; --wave:#7a4fb0; --n-warn:#c2410c;
+  --warn-bg:#fff3dd; --warn-ink:#6a3f00; --cloud:#7d8b97; --wave:#7a4fb0; --rain:#1747c9; --n-warn:#c2410c;
   --sat:var(--safe-area-inset-top,env(safe-area-inset-top,0px)); --sar:var(--safe-area-inset-right,env(safe-area-inset-right,0px));
   --sab:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)); --sal:var(--safe-area-inset-left,env(safe-area-inset-left,0px));
   color-scheme:light;
@@ -18,7 +18,7 @@
   :root{
     --bg:#0e1820; --surface:#16232d; --ink:#e6eef3; --muted:#92a4b1; --line:#2a3a46;
     --accent:#5fb0e6; --accent-ink:#06202f; --plot:#1b2b36; --ground:#6b6358; --halo:#0e1820;
-    --warn-bg:#3a2d12; --warn-ink:#f3d79a; --cloud:#cdd8e0; --wave:#b79af0; --n-warn:#fb923c;
+    --warn-bg:#3a2d12; --warn-ink:#f3d79a; --cloud:#cdd8e0; --wave:#b79af0; --rain:#7db4ff; --n-warn:#fb923c;
     color-scheme:dark;
   }
 }
@@ -107,6 +107,7 @@ a{color:var(--accent)}
 .nnum{flex:0 0 22px;height:22px;border-radius:50%;border:1.5px solid var(--muted);display:flex;align-items:center;justify-content:center;font-size:.72rem;font-weight:600}
 .nmeta{color:var(--muted);font-size:.78rem}
 .ntext{overflow-wrap:anywhere;margin-top:2px}
+.rl{font-size:9px;font-weight:700;fill:var(--ink);paint-order:stroke;stroke:var(--halo);stroke-width:2.5px;stroke-linejoin:round}
 .tag{display:inline-block;background:var(--warn-bg);color:var(--warn-ink);border-radius:4px;padding:0 6px;font-size:.72rem;margin-left:4px}
 @media (max-width:520px){.page{padding-top:14px}.sub{margin-bottom:10px}}
 @media (prefers-reduced-motion:no-preference){.day{transition:border-color .15s}}
@@ -839,6 +840,7 @@ if (typeof module !== 'undefined') module.exports = SoarCore;
         s += '<linearGradient id="g' + i + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + c + '" stop-opacity=".55"/><stop offset="1" stop-color="' + c + '"/></linearGradient>';
       }
     });
+    s += '<pattern id="rainp" width="6" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(18)"><line x1="1" y1="0" x2="1" y2="8" stroke="var(--rain)" stroke-width="1.6" stroke-linecap="round"/></pattern>';
     s += '</defs>';
 
     /* cloud and rain strips */
@@ -854,7 +856,7 @@ if (typeof module !== 'undefined') module.exports = SoarCore;
     s += '<rect x="' + LM + '" y="46" width="' + (W - LM - RM) + '" height="9" fill="var(--plot)"/>';
     hrs.forEach((h, i) => { if (h && Number.isFinite(h.pop) && h.pop > 0) s += '<rect x="' + (px(i) + .5) + '" y="46" width="' + (cw - 1) + '" height="9" fill="var(--accent)" fill-opacity="' + (h.pop / 100).toFixed(2) + '"/>'; });
     s += '<rect x="' + LM + '" y="35" width="' + (W - LM - RM) + '" height="9" fill="var(--plot)"/>';
-    hrs.forEach((h, i) => { if (h && h.rain > 0.05) s += '<rect x="' + (px(i) + .5) + '" y="35" width="' + (cw - 1) + '" height="9" fill="var(--accent)" fill-opacity="' + Math.min(1, 0.25 + h.rain / 2).toFixed(2) + '"/>'; });
+    hrs.forEach((h, i) => { if (h && h.rain > 0.05) s += '<rect x="' + (px(i) + .5) + '" y="35" width="' + (cw - 1) + '" height="9" fill="var(--rain)" fill-opacity="' + Math.min(1, 0.35 + h.rain / 1.5).toFixed(2) + '"/>'; });
 
     /* wave potential strip */
     s += '<text class="axl" x="' + (LM - 6) + '" y="' + (57 + 8) + '" text-anchor="end">Wave</text>';
@@ -894,6 +896,26 @@ if (typeof module !== 'undefined') module.exports = SoarCore;
       const yc = py(h.calc.ceil);
       if (gy - yc < 2) return;
       s += '<rect x="' + (px(i) + .5) + '" y="' + yc + '" width="' + (cw - 1) + '" height="' + (gy - yc) + '" fill="url(#g' + i + ')"/>';
+    });
+
+    /* rain: streaks from the lowest cloud down to the ground, stronger for heavier rain.
+       A faint wash marks hours with a high chance of showers where the model shows little rain. */
+    const rainTop = (h) => {
+      const g = cloudGroups(h).filter((q) => q.c >= 40)[0];
+      const z = g ? Math.max(ground + 300, g.lo) : (h.calc && h.calc.cb ? h.calc.cb : ground + 1500);
+      return Math.max(T, Math.min(py(z), gy - 6));
+    };
+    hrs.forEach((h, i) => {
+      if (!h) return;
+      const r = h.rain, y0 = rainTop(h), x = px(i) + .5, w = cw - 1;
+      if (Number.isFinite(r) && r >= 0.2) {
+        const a = Math.min(0.65, 0.22 + r * 0.3);
+        s += '<rect x="' + x + '" y="' + y0.toFixed(1) + '" width="' + w + '" height="' + (gy - y0).toFixed(1) + '" fill="var(--rain)" fill-opacity="' + a.toFixed(2) + '"/>';
+        s += '<rect x="' + x + '" y="' + y0.toFixed(1) + '" width="' + w + '" height="' + (gy - y0).toFixed(1) + '" fill="url(#rainp)" fill-opacity="' + Math.min(1, 0.45 + r * 0.3).toFixed(2) + '"/>';
+        if (r >= 0.5 && cw >= 14) s += '<text class="rl" x="' + (x + w / 2).toFixed(1) + '" y="' + (gy - 4).toFixed(1) + '" text-anchor="middle">' + (r >= 10 ? Math.round(r) : r.toFixed(1)) + '</text>';
+      } else if (Number.isFinite(h.pop) && h.pop >= 50) {
+        s += '<rect x="' + x + '" y="' + y0.toFixed(1) + '" width="' + w + '" height="' + (gy - y0).toFixed(1) + '" fill="url(#rainp)" fill-opacity="' + (0.1 + (h.pop - 50) / 250).toFixed(2) + '"/>';
+      }
     });
 
     /* ceiling and cloudbase lines */
@@ -988,6 +1010,7 @@ if (typeof module !== 'undefined') module.exports = SoarCore;
       '<span class="key"><svg viewBox="0 0 26 10"><path d="M1 5H25" stroke="var(--halo)" stroke-width="3.5"/><path d="M1 5H25" stroke="var(--ink)" stroke-width="1.6"/></svg>Ceiling</span>' +
       '<span class="key"><svg viewBox="0 0 26 10"><rect width="26" height="10" rx="2" fill="var(--cloud)" fill-opacity=".6"/></svg>Cloud layers</span>' +
       '<span class="key"><svg viewBox="0 0 26 10"><rect width="26" height="10" rx="2" fill="var(--wave)" fill-opacity=".8"/></svg>Wave potential</span>' +
+      '<span class="key"><svg viewBox="0 0 26 10"><rect width="26" height="10" rx="2" fill="var(--rain)" fill-opacity=".3"/><rect width="26" height="10" rx="2" fill="url(#rainp)"/></svg>Rain (mm/h shown from 0.5)</span>' +
       '<span class="key">Top strips: high, mid and low cloud cover, rain rate, chance of rain</span>';
   }
 

@@ -6,7 +6,7 @@ Built around Seighford Gliding Club (Staffordshire, UK), but the site location c
 ## What it does
 
 - **Soaring meteogram** in the style of SkySight, drawn from free [Open-Meteo](https://open-meteo.com/) data:
-  thermal strength and tops, cloudbase, wind barbs, cloud layers, rain rate and probability, and a wave potential indicator.
+  thermal strength and tops, cloudbase, wind barbs, cloud layers, rain rate and probability (rain shows as blue streaks falling from cloud on the main chart), and a wave potential indicator.
 - **NOTAM map** showing UK NOTAMs within 50 km of the airfield on OpenStreetMap tiles, with circles and polygons,
   hover or tap pop-ups, and filtering by date and time (including daily schedules such as `FRI SAT 1400-2300`).
   NOTAMs whose lower limit is below the forecast thermal ceiling are tagged.
