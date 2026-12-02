@@ -22,6 +22,26 @@
     color-scheme:dark;
   }
 }
+/* High contrast / colour-blind safe display (Display menu, or the phone's own high-contrast setting).
+   Colours follow the Okabe-Ito set, the thermal scale changes in lightness as well as hue, and lines and text are heavier. */
+:root[data-contrast="hc"]{
+  --bg:#ffffff; --surface:#ffffff; --ink:#000000; --muted:#262626; --line:#6b6b6b;
+  --accent:#0042a0; --accent-ink:#ffffff; --plot:#eceff1; --ground:#4a4034; --halo:#ffffff;
+  --warn-bg:#ffffff; --warn-ink:#000000; --cloud:#555e66; --wave:#b34700; --rain:#00237a; --n-warn:#c24100;
+}
+@media (prefers-color-scheme:dark){
+  :root[data-contrast="hc"]{
+    --bg:#000000; --surface:#000000; --ink:#ffffff; --muted:#e0e0e0; --line:#9a9a9a;
+    --accent:#6db3ff; --accent-ink:#000000; --plot:#0b0f12; --ground:#8a7f70; --halo:#000000;
+    --warn-bg:#000000; --warn-ink:#ffe08a; --cloud:#c8d0d6; --wave:#ffa64d; --rain:#8fc1ff; --n-warn:#ff9c5a;
+  }
+}
+:root[data-contrast="hc"] select,:root[data-contrast="hc"] input,:root[data-contrast="hc"] .day,:root[data-contrast="hc"] .btn.alt{border:2px solid var(--ink)}
+:root[data-contrast="hc"] .day[aria-pressed="true"]{border-color:var(--ink);box-shadow:0 0 0 3px var(--accent)}
+:root[data-contrast="hc"] .status.warn,:root[data-contrast="hc"] .nstatus.warn,:root[data-contrast="hc"] .tag{border:2px solid var(--ink)}
+:root[data-contrast="hc"] .ax{font-size:11px;font-weight:600;fill:var(--ink)}
+:root[data-contrast="hc"] .axl{font-size:10px;font-weight:600;fill:var(--ink)}
+:root[data-contrast="hc"] :focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;height:100%;overflow:hidden}
 body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
@@ -131,6 +151,7 @@ a{color:var(--accent)}
       </select>
     </label>
     <label>Heights<select id="hunit"><option value="ft">Feet</option><option value="m">Metres</option></select></label>
+    <label>Display<select id="contrast"><option value="std">Standard</option><option value="hc">High contrast (colour-blind safe)</option></select></label>
     <label>Lift<select id="lunit"><option value="kt">Knots</option><option value="ms">m/s</option></select></label>
     <label>Elevation override<input id="elev" type="number" min="0" max="3000" step="10" placeholder="metres, optional" inputmode="numeric"></label>
   </div>
@@ -197,6 +218,17 @@ const SoarCore = (function () {
     [2.0, [245, 194, 66]], [2.75, [240, 138, 60]], [3.5, [224, 72, 60]], [4.5, [168, 38, 122]]
   ];
   const WMAX = 4.5;
+  /* Colour-blind safe scales: lightness changes steadily as well as hue (viridis family).
+     Light page: weak is pale and strong is dark. Dark page: the other way round. */
+  const STD_STOPS = STOPS.map((x) => [x[0], x[1].slice()]);
+  const HC_STOPS = {
+    light: [[0, [253, 231, 37]], [0.75, [122, 209, 81]], [1.5, [34, 168, 132]], [2.5, [42, 120, 142]], [3.5, [65, 68, 135]], [4.5, [68, 1, 84]]],
+    dark: [[0, [76, 38, 120]], [0.75, [59, 82, 139]], [1.5, [33, 145, 140]], [2.5, [94, 201, 98]], [3.5, [200, 225, 50]], [4.5, [253, 231, 37]]]
+  };
+  function setRamp(name) {
+    const src = name === 'hc-light' ? HC_STOPS.light : name === 'hc-dark' ? HC_STOPS.dark : STD_STOPS;
+    STOPS.length = 0; src.forEach((x) => STOPS.push([x[0], x[1].slice()]));
+  }
 
   function rampRGB(w) {
     if (!(w > 0)) return STOPS[0][1];
@@ -622,7 +654,7 @@ const SoarCore = (function () {
     return { elevation: elev, utc_offset_seconds: 0, hourly: hr };
   }
 
-  return { LEVELS, STOPS, WMAX, rampColor, buildProfile, thermal, windAt, wavePotential, buildHours, makeDemo,
+  return { LEVELS, STOPS, WMAX, setRamp, rampColor, buildProfile, thermal, windAt, wavePotential, buildHours, makeDemo,
     pibHeader, parseNotamXml, parseCoord, parsePolys, displayText, placeOf, parseSchedule, activeIn, polyDistKm, nearbyNotams,
     noticeKind, noticeLabel, limitFt, haversineKm, coordString, makeDemoPib };
 })();
@@ -641,11 +673,14 @@ if (typeof module !== 'undefined') module.exports = SoarCore;
     ['Nympsfield', 51.703, -2.283], ['Aston Down', 51.712, -2.142], ['Sutton Bank', 54.229, -1.208],
     ['Portmoak', 56.195, -3.332], ['Aboyne', 57.077, -2.836]
   ].map((s) => ({ name: s[0], lat: s[1], lon: s[2], elev: s[3] }));
-  const state = { site: SITES[0], custom: null, model: 'best_match', hunit: 'ft', lunit: 'kt', elev: null,
+  const dark = () => !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  /* with nothing saved, follow the phone's own high-contrast setting */
+  const wantsMore = () => !!(window.matchMedia && window.matchMedia('(prefers-contrast: more)').matches);
+  const state = { contrast: wantsMore() ? 'hc' : 'std', site: SITES[0], custom: null, model: 'best_match', hunit: 'ft', lunit: 'kt', elev: null,
     data: null, demo: false, day: null, dayHrs: [], sel: 7, updated: '', pib: null,
     bday: null, bhour: null, tiles: 'osm', mapped: [], pin: null, nsel: null, view: null, wxAt: 0, wxCached: false };
 
-  function save() { try { localStorage.setItem('soar-meteogram', JSON.stringify({ site: state.site, model: state.model, hunit: state.hunit, lunit: state.lunit, elev: state.elev, tiles: state.tiles })); } catch (e) {} }
+  function save() { try { localStorage.setItem('soar-meteogram', JSON.stringify({ site: state.site, model: state.model, hunit: state.hunit, lunit: state.lunit, elev: state.elev, tiles: state.tiles, contrast: state.contrast })); } catch (e) {} }
   function restore() {
     try {
       const s = JSON.parse(localStorage.getItem('soar-meteogram') || 'null');
@@ -659,6 +694,7 @@ if (typeof module !== 'undefined') module.exports = SoarCore;
       if (s.lunit === 'ms' || s.lunit === 'kt') state.lunit = s.lunit;
       if (Number.isFinite(s.elev)) state.elev = s.elev;
       if (['osm', 'none'].includes(s.tiles)) state.tiles = s.tiles;
+      if (s.contrast === 'hc' || s.contrast === 'std') state.contrast = s.contrast;
     } catch (e) {}
   }
 
@@ -831,7 +867,7 @@ if (typeof module !== 'undefined') module.exports = SoarCore;
     if (!state.data) { wrap.textContent = ''; return; }
     const hrs = state.dayHrs, n = HOURS.length;
     const W = Math.max(300, Math.floor(wrap.clientWidth || 640));
-    const LM = 46, RM = 8, T = 82, CH = W < 520 ? 300 : 360, BM = 24, H = T + CH + BM;
+    const HC = state.contrast === 'hc', LM = HC ? 54 : 46, RM = 8, T = 82, CH = W < 520 ? 300 : 360, BM = 24, H = T + CH + BM;
     const cw = (W - LM - RM) / n, px = (i) => LM + i * cw;
     const ground = state.data.elev;
     const step = state.hunit === 'ft' ? 1000 : 500;
@@ -935,7 +971,13 @@ if (typeof module !== 'undefined') module.exports = SoarCore;
       return d;
     };
     const ceilD = lines((c) => c.w > 0, (c) => py(c.ceil));
-    if (ceilD) s += '<path d="' + ceilD + '" fill="none" stroke="var(--halo)" stroke-width="3.5" stroke-linejoin="round"/><path d="' + ceilD + '" fill="none" stroke="var(--ink)" stroke-width="1.6" stroke-linejoin="round"/>';
+    if (ceilD) s += '<path d="' + ceilD + '" fill="none" stroke="var(--halo)" stroke-width="' + (HC ? 6 : 3.5) + '" stroke-linejoin="round"/><path d="' + ceilD + '" fill="none" stroke="var(--ink)" stroke-width="' + (HC ? 2.8 : 1.6) + '" stroke-linejoin="round"/>';
+    if (HC) hrs.forEach((h, i) => {
+      if (!(h && h.calc && h.calc.w > 0) || cw < 14 || (cw < 26 && i % 2 === 0)) return;
+      const yc = py(h.calc.ceil);
+      if (gy - yc < 30) return;
+      s += '<text class="rl" x="' + (px(i) + cw / 2).toFixed(1) + '" y="' + (gy - 18).toFixed(1) + '" text-anchor="middle" style="font-size:10px">' + (state.lunit === 'kt' ? (h.calc.w * KT).toFixed(0) : h.calc.w.toFixed(1)) + '</text>';
+    });
 
     s += '<rect x="' + LM + '" y="' + gy + '" width="' + (W - LM - RM) + '" height="' + Math.max(0, T + CH - gy) + '" fill="var(--ground)"/>';
 
@@ -1019,6 +1061,7 @@ if (typeof module !== 'undefined') module.exports = SoarCore;
       '<span class="key"><svg viewBox="0 0 26 10"><rect width="26" height="10" rx="2" fill="var(--cloud)" fill-opacity=".6"/></svg>Cloud layers</span>' +
       '<span class="key"><svg viewBox="0 0 26 10"><rect width="26" height="10" rx="2" fill="var(--wave)" fill-opacity=".8"/></svg>Wave potential</span>' +
       '<span class="key"><svg viewBox="0 0 26 10"><rect width="26" height="10" rx="2" fill="var(--rain)" fill-opacity=".3"/><rect width="26" height="10" rx="2" fill="url(#rainp)"/></svg>Rain (mm/h shown from 0.5)</span>' +
+      (state.contrast === 'hc' ? '<span class="key">Numbers in the columns: thermal strength (' + lUnit() + '). Every second hour is labelled on narrow screens.</span>' : '') +
       '<span class="key">Top strips: high, mid and low cloud cover, rain rate, chance of rain</span>';
   }
 
@@ -1320,6 +1363,10 @@ if (typeof module !== 'undefined') module.exports = SoarCore;
     });
   }
 
+  function applyContrast() {
+    document.documentElement.setAttribute('data-contrast', state.contrast);
+    C.setRamp(state.contrast === 'hc' ? (dark() ? 'hc-dark' : 'hc-light') : 'std');
+  }
   function renderAll() { updateStatus(); renderDays(); drawChart(); renderLegend(); renderReadout(); renderBrief(); }
 
   /* controls */
@@ -1354,7 +1401,10 @@ if (typeof module !== 'undefined') module.exports = SoarCore;
   }
 
   function init() {
-    restore(); fillSites();
+    restore(); applyContrast(); fillSites();
+    $('contrast').value = state.contrast;
+    $('contrast').addEventListener('change', (e) => { state.contrast = e.target.value; save(); applyContrast(); renderAll(); });
+    try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { applyContrast(); if (state.data) renderAll(); }); } catch (e) {}
     $('model').value = state.model; $('hunit').value = state.hunit; $('lunit').value = state.lunit;
     if (state.elev !== null) $('elev').value = String(state.elev);
     elevHint();
